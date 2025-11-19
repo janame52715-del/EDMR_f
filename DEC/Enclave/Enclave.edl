@@ -1,0 +1,76 @@
+enclave {
+    from "sgx_tstdc.edl" import *;
+
+    trusted {
+        /* 调试：无参ECALL验证通路 */
+        public void ecall_debug_ping();
+        
+        /* 初始化解密引擎 */
+        public void ecall_initialize_decryption_engine();
+        
+        /* 设置固定AES密钥 */
+        public void ecall_set_fixed_aes_key(
+            [in, string] const char* key
+        );
+        
+        /* 设置文档映射文件 */
+        public void ecall_set_document_mapping_file(
+            [in, string] const char* file_path
+        );
+        
+        /* 解密单个文档 */
+        public void ecall_decrypt_document(
+            [in, string] const char* encrypted_doc_id,
+            [in, string] const char* encrypted_content,
+            [out, size=result_len] char* decrypted_content,
+            size_t result_len
+        );
+        
+        // 说明：为兼容edger8r，移除了包含变长指针数组的批量接口
+        
+        /* 添加解密密钥 */
+        public void ecall_add_decryption_key(
+            [in, string] const char* key_id,
+            [in, string] const char* encrypted_key
+        );
+        
+        /* 移除解密密钥 */
+        public void ecall_remove_decryption_key(
+            [in, string] const char* key_id
+        );
+        
+        /* 轮换解密密钥 */
+        public void ecall_rotate_decryption_key(
+            [in, string] const char* old_key_id,
+            [in, string] const char* new_key_id,
+            [in, string] const char* new_encrypted_key
+        );
+        
+        /* 获取解密统计信息 */
+        public void ecall_get_decryption_statistics(
+            [out, size=stats_size] char* statistics,
+            size_t stats_size
+        );
+    };
+
+    untrusted {
+        /* 打印字符串 */
+        void ocall_print_string([in, string] const char* str);
+
+        /* 获取当前时间 */
+        uint64_t ocall_get_time();
+
+        /* 记录错误日志 */
+        void ocall_log_error([in, string] const char* error);
+        
+        /* 发送解密结果到COM组件 */
+        void ocall_send_to_com([in, string] const char* plaintext);
+
+        /* 读取文件内容到缓冲区（由非可信侧实现） */
+        void ocall_read_file([in, string] const char* path,
+                             [out, size=buf_size] char* buf,
+                             size_t buf_size,
+                             [out] size_t* bytes_read);
+    };
+};
+

@@ -1,0 +1,40 @@
+enclave {
+    from "sgx_tstdc.edl" import *;
+
+    trusted {
+        public void ecall_register_do([in, string] const char* do_id,
+                                      [in, string] const char* du_csv,
+                                      [out, size=do_root_size] char* do_root_hex,
+                                      size_t do_root_size,
+                                      [out, size=do_set_root_size] char* do_set_root_hex,
+                                      size_t do_set_root_size,
+                                      [out] long* build_us);
+
+        public void ecall_get_do_set_root([out, size=root_size] char* root_hex, size_t root_size);
+
+        public void ecall_get_statistics([out, size=512] char* stats, size_t stats_size);
+
+        public void ecall_verify_do([in, string] const char* do_id,
+                                    [out] long* verify_us,
+                                    [out] int* ok);
+
+        public void ecall_verify_du([in, string] const char* do_id,
+                                    [in, string] const char* du_id,
+                                    [out] long* verify_us,
+                                    [out] int* ok);
+
+        public void ecall_get_du_tree_storage([in, string] const char* do_id,
+                                              [out] long* bytes);
+
+        // 在 Enclave 内循环执行多次 DU 验证，用于基准测试（由 App 侧计时，减少 ECALL 开销影响）
+        public void ecall_bench_verify([in, string] const char* do_id,
+                                       int rounds);
+    };
+
+    untrusted {
+        void ocall_print_string([in, string] const char* str);
+    };
+};
+
+
+

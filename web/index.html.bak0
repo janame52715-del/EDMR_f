@@ -1,0 +1,194 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>EDMR_f 管理台（上传 + 查询）</title>
+  <style>
+    body { font-family: -apple-system,BlinkMacSystemFont,Segoe UI,Roboto,Helvetica,Arial, "Noto Sans", "PingFang SC", "Microsoft YaHei", sans-serif; margin: 24px; }
+    h2 { margin-top: 24px; }
+    fieldset { border: 1px solid #ddd; padding: 16px; border-radius: 8px; }
+    legend { padding: 0 8px; color: #555; }
+    label { display: inline-block; min-width: 120px; }
+    input[type=text], input[type=number] { width: 420px; padding: 6px 8px; }
+    input[type=file] { width: 420px; }
+    button { padding: 6px 12px; margin-left: 8px; }
+    .row { margin: 8px 0; }
+    .muted { color: #666; font-size: 12px; }
+    table { border-collapse: collapse; width: 100%; margin-top: 8px; }
+    th, td { border: 1px solid #e5e5e5; padding: 6px 8px; text-align: left; }
+    th { background: #fafafa; }
+    #log { white-space: pre-wrap; background: #0b1022; color: #b7e3ff; padding: 10px; border-radius: 6px; max-height: 200px; overflow: auto; }
+  </style>
+</head>
+<body>
+  <h1>EDMR_f 管理台</h1>
+  <div class="muted">最小可用版：上传（STO）+ 构建索引 + 查询（SEA）+ 统计</div>
+
+
+  <script>
+      window.SEA_BASE = '/api/sea';
+      window.STO_BASE = '/api/sto';
+  </script>
+
+  <script>
+    // 配置区：根据部署环境修改
+    const STO_BASE = window.STO_BASE || 'http://127.0.0.1:8001';
+    const SEA_BASE = window.SEA_BASE || 'http://127.0.0.1:8082';
+
+    async function http(method, url, body, headers) {
+      const opt = { method, headers: headers || {} };
+      if (body && method !== 'GET') {
+        if (typeof body === 'string') { opt.body = body; }
+        else { opt.body = JSON.stringify(body); opt.headers['Content-Type'] = 'application/json'; }
+      }
+      const res = await fetch(url, opt);
+      const txt = await res.text();
+      try { return JSON.parse(txt); } catch { return { raw: txt }; }
+    }
+
+    function setLoading(id, loading) { const btn = document.getElementById(id); if (btn) { btn.disabled = !!loading; btn.textContent = loading ? (btn.dataset.loading || '...') : (btn.dataset.text || btn.textContent); } }
+    function log(msg) { const el = document.getElementById('log'); el.textContent = (new Date()).toLocaleTimeString() + ' ' + msg + '\n' + el.textContent; }
+  </script>
+
+  <h2>一、上传区（DO）</h2>
+  <fieldset>
+    <legend>上传加密文档 / 构建索引</legend>
+    <div class="row">
+      <label>dataset_id</label>
+      <input id="dsid" type="text" placeholder="如：ds1（留空为默认数据集）" />
+    </div>
+    <div class="row">
+      <label>上传文档</label>
+      <input id="fileInput" type="file" multiple />
+      <button id="btnUpload" data-text="上传" data-loading="上传中..." onclick="onUpload()">上传</button>
+    </div>
+    <div class="row">
+      <label>服务器数据集路径</label>
+      <input id="datasetPath" type="text" placeholder="例如 ../simple/dataset_DN100（服务器上的路径）" />
+      <button id="btnBuild" data-text="构建索引" data-loading="构建中..." onclick="onBuildIndex()">构建索引</button>
+    </div>
+    <div class="muted">说明：上传文档会逐个调用 STO /store；构建索引会调用 STO /build-index。</div>
+  </fieldset>
+
+  <h2>二、查询区（DU）</h2>
+  <fieldset>
+    <legend>关键词检索（SEA）</legend>
+    <div class="row">
+      <label>dataset_id</label>
+      <input id="q_dsid" type="text" placeholder="与上传时使用的 dataset_id 相同" />
+    </div>
+    <div class="row">
+      <label>input keywords</label>
+      <input id="keywords" type="text" placeholder="如：imp,host（逗号分隔）" />
+    </div>
+    <div class="row">
+      <label>num of top-k</label>
+      <input id="topk" type="number" min="1" max="1000" value="10" />
+      <button id="btnSearch" data-text="Start" data-loading="Searching..." onclick="onSearch()">Start</button>
+    </div>
+    <div class="row">
+      <div class="muted" id="metrics"></div>
+      <table id="resultTable" style="display:none;">
+        <thead><tr><th>NO</th><th>FileName</th><th>Score</th></tr></thead>
+        <tbody></tbody>
+      </table>
+    </div>
+  </fieldset>
+
+  <h2>三、统计</h2>
+  <fieldset>
+    <legend>SEA 统计</legend>
+    <button onclick="refreshStats()">刷新统计</button>
+    <pre id="stats" class="muted"></pre>
+  </fieldset>
+
+  <h2>日志</h2>
+  <div id="log"></div>
+
+  <script>
+    function getQS(obj){ return Object.entries(obj).filter(([,v])=>v!==undefined&&v!=='').map(([k,v])=>`${encodeURIComponent(k)}=${encodeURIComponent(v)}`).join('&'); }
+
+    async function onUpload(){
+      const ds = document.getElementById('dsid').value.trim();
+      const files = document.getElementById('fileInput').files;
+      if (!files || !files.length){ alert('请选择文件'); return; }
+      setLoading('btnUpload', true);
+      try{
+        for (const f of files){
+          const text = await f.text();
+          const qs = getQS({ dataset_id: ds, document_id: f.name, content: text });
+          const url = `${STO_BASE}/store?${qs}`;
+          const r = await http('POST', url);
+          log(`store ${f.name} -> ${JSON.stringify(r)}`);
+        }
+        alert('上传完成');
+      }catch(e){ console.error(e); alert('上传失败'); }
+      finally{ setLoading('btnUpload', false); }
+    }
+
+    async function onBuildIndex(){
+      const ds = document.getElementById('dsid').value.trim();
+      const path = document.getElementById('datasetPath').value.trim();
+      if (!path){ alert('请输入服务器数据集路径'); return; }
+      setLoading('btnBuild', true);
+      try{
+        const qs = getQS({ dataset_id: ds, dataset_path: path });
+        const url = `${STO_BASE}/build-index?${qs}`;
+        const r = await http('POST', url);
+        log(`/build-index -> ${JSON.stringify(r)}`);
+        if (r && r.data && r.data.metrics){ alert(`构建完成，用时 ${r.data.metrics.build_ms} ms`); }
+      }catch(e){ console.error(e); alert('构建失败'); }
+      finally{ setLoading('btnBuild', false); }
+    }
+
+    function renderResults(arr){
+      const tbl = document.getElementById('resultTable');
+      const tb = tbl.querySelector('tbody');
+      tb.innerHTML = '';
+      if (!Array.isArray(arr) || !arr.length){ tbl.style.display='none'; return; }
+      // 后端返回可能是 [doc,score,doc,score,...] 或纯 doc 列表，这里做兼容
+      let rows = [];
+      if (arr.length >= 2 && typeof arr[1] === 'string'){
+        for (let i=0;i<arr.length;i+=2){ rows.push({file:arr[i], score:arr[i+1]}); }
+      } else {
+        for (let i=0;i<arr.length;i++){ rows.push({file:arr[i], score:''}); }
+      }
+      rows.forEach((r, idx)=>{
+        const tr = document.createElement('tr');
+        tr.innerHTML = `<td>${idx+1}</td><td>${r.file||''}</td><td>${r.score||''}</td>`;
+        tb.appendChild(tr);
+      });
+      tbl.style.display = '';
+    }
+
+    async function onSearch(){
+      const ds = document.getElementById('q_dsid').value.trim();
+      const kws = document.getElementById('keywords').value.trim();
+      const topk = document.getElementById('topk').value;
+      if (!kws){ alert('请输入关键词'); return; }
+      setLoading('btnSearch', true);
+      try{
+        const qs = getQS({ dataset_id: ds, keywords: kws, top_k: topk });
+        const url = `${SEA_BASE}/search?${qs}`;
+        const r = await http('GET', url);
+        log(`/search -> ${JSON.stringify(r).slice(0,400)}...`);
+        if (r && r.data){ renderResults(r.data); }
+        const m = r && r.metrics ? r.metrics : {};
+        document.getElementById('metrics').textContent = `trapdoor_us=${m.trapdoor_us||'-'} | search_us=${m.search_us||'-'}`;
+      }catch(e){ console.error(e); alert('查询失败'); }
+      finally{ setLoading('btnSearch', false); }
+    }
+
+    async function refreshStats(){
+      try{
+        const r = await http('GET', `${SEA_BASE}/statistics`);
+        document.getElementById('stats').textContent = JSON.stringify(r, null, 2);
+      }catch(e){ document.getElementById('stats').textContent = '获取失败'; }
+    }
+  </script>
+</body>
+</html>
+
+

@@ -1,0 +1,42 @@
+enclave {
+    from "sgx_tstdc.edl" import *;
+    // from "sgx_tcrypto.edl" import *;  // removed
+    // from "sgx_tseal.edl" import *;    // removed
+    
+    // 计算执行函数（公开ECALL）
+    trusted {
+        public void execute_computation([in, size=doc_id_len] const char* document_id,
+                                size_t doc_id_len,
+                                [in, size=content_len] const char* document_content,
+                                size_t content_len,
+                                int computation_type,
+                                [in, size=params_len] const char* parameters,
+                                size_t params_len,
+                                [out, size=result_len] char* result_data,
+                                size_t result_len,
+                                [out] double* accuracy,
+                                [out] double* confidence);
+        
+        // NOTE: 批量接口删除，避免edger8r对灵活数组的不支持
+        
+        public void get_computation_statistics([out, size=stats_size] char* statistics,
+                                       size_t stats_size);
+        
+        public void initialize_computation_engine();
+        
+        public void get_supported_types([out, size=types_size] char* types,
+                                size_t types_size);
+        
+        public void get_computation_parameters(int computation_type,
+                                      [out, size=params_size] char* parameters,
+                                      size_t params_size);
+    };
+    
+    untrusted {
+        void ocall_print_string([in, size=len] const char* str, size_t len);
+        void ocall_get_time([out] uint64_t* time);
+        void ocall_log_error([in, size=len] const char* error, size_t len);
+        void ocall_save_result([in, size=len] const char* result, size_t len);
+    };
+};
+

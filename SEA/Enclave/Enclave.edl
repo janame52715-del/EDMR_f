@@ -1,0 +1,52 @@
+enclave {
+    from "sgx_tstdc.edl" import *;
+
+    trusted {
+        /* 调试：无参ECALL验证通路 */
+        public void ecall_debug_ping();
+        /* 初始化陷门生成器（真实实现） */
+        public void ecall_initialize_trapdoor_generator(
+            [in, string] const char* dictionary,
+            [in, size=idf_size_bytes] const double* idf_values,
+            size_t idf_size_bytes,
+            [in, size=s_size_bytes] const uint8_t* array_s,
+            size_t s_size_bytes
+        );
+
+        /* 生成陷门 */
+        public void ecall_generate_trapdoor(
+            [in, size=query_size_bytes] const double* query_vector,
+            size_t query_size_bytes,
+            [out, size=trapdoor_size_bytes] double* trapdoor,
+            size_t trapdoor_size_bytes
+        );
+
+        /* 执行加密搜索（按字节数传递 double 数组） */
+        public void ecall_execute_search(
+            [in, size=trapdoor_size_bytes] const double* trapdoor,
+            size_t trapdoor_size_bytes,
+            int top_k,
+            [out, size=result_size] char* results,
+            size_t result_size
+        );
+
+        /* 获取统计信息 */
+        public void ecall_get_statistics(
+            [out, size=stats_size] char* statistics,
+            size_t stats_size
+        );
+    };
+
+    untrusted {
+        /* 打印字符串 */
+        void ocall_print_string([in, string] const char* str);
+
+        /* 获取当前时间 */
+        uint64_t ocall_get_time();
+
+        /* 记录错误日志 */
+        void ocall_log_error([in, string] const char* error);
+    };
+};
+
+
